@@ -45,6 +45,14 @@ public_layers=["domain", "application"]
 ; layer = class names it may not reference
 domain=["TrServiceContainer", "TrInjector", "TrBootstrap", "TrMediator"]
 application=["TrInjector", "TrBootstrap"]
+
+[size]
+; code lines (not blank, not comments) a file and a function may have: one number for every layer, or per layer
+; ({"domain": 300, "*": 400}, "*" for the rest). 0 = no limit (the default).
+max_lines=0
+max_function_lines=0
+; "warn" prints WARNING lines and passes; "error" makes them violations.
+level="warn"
 """
 
 var _layers: Array[Dictionary] = []
@@ -55,6 +63,10 @@ var _forbid: Dictionary[String, PackedStringArray] = {}
 var _class_paths: Dictionary[String, String] = {}
 var _autoloads: PackedStringArray = []
 var _violations: Array[Dictionary] = []  # {path, message}
+var _warnings: Array[Dictionary] = []  # {path, message}
+var _max_lines: Dictionary[String, int] = {}
+var _max_function_lines: Dictionary[String, int] = {}
+var _size_is_error: bool = false
 var _checked: PackedStringArray = []
 
 
@@ -84,9 +96,14 @@ func _initialize() -> void:
 	_collect("res://", files)
 	for path: String in files:
 		_check_file(path)
+	for w: Dictionary in _warnings:
+		print("WARNING %s %s" % [w["path"], w["message"]])
 	for v: Dictionary in _violations:
 		printerr("VIOLATION %s %s" % [v["path"], v["message"]])
-	print("arch_check: %d files, %d violations" % [_checked.size(), _violations.size()])
+	var summary: String = "arch_check: %d files, %d violations" % [_checked.size(), _violations.size()]
+	if not _warnings.is_empty():
+		summary += ", %d warnings" % _warnings.size()
+	print(summary)
 	if not junit_path.is_empty():
 		_write_junit(junit_path)
 	quit(1 if _violations.size() > 0 else 0)
@@ -133,7 +150,41 @@ func _load_config(path: String) -> bool:
 	if cfg.has_section("forbid"):
 		for layer_name: String in cfg.get_section_keys("forbid"):
 			_forbid[layer_name] = _strings(cfg.get_value("forbid", layer_name, []))
-	return true
+	return _load_size(cfg, path)
+
+
+func _load_size(cfg: ConfigFile, path: String) -> bool:
+	var level: String = str(cfg.get_value("size", "level", "warn"))
+	if level not in ["warn", "error"]:
+		printerr("arch_check: %s [size] level must be \"warn\" or \"error\", got \"%s\"" % [path, level])
+		return false
+	_size_is_error = level == "error"
+	var files_ok: bool = _limits(cfg.get_value("size", "max_lines", 0), "max_lines", path, _max_lines)
+	return files_ok and _limits(cfg.get_value("size", "max_function_lines", 0), "max_function_lines", path, _max_function_lines)
+
+
+## Reads a [size] limit: a number for every layer, or a Dictionary of layer -> number with "*" for the rest.
+func _limits(value: Variant, key: String, path: String, out: Dictionary[String, int]) -> bool:
+	if value is int or value is float:
+		var every: float = value
+		out["*"] = int(every)
+		return true
+	if value is Dictionary:
+		var per_layer: Dictionary = value
+		for layer_key: Variant in per_layer:
+			var limit: Variant = per_layer[layer_key]
+			if not (limit is int or limit is float):
+				printerr("arch_check: %s [size] %s: the limit for \"%s\" must be a number" % [path, key, layer_key])
+				return false
+			var number: float = limit
+			out[str(layer_key)] = int(number)
+		return true
+	printerr("arch_check: %s [size] %s must be a number or a Dictionary of layer -> number" % [path, key])
+	return false
+
+
+func _limit_for(limits: Dictionary[String, int], layer_name: String) -> int:
+	return limits.get(layer_name, limits.get("*", 0))
 
 
 func _strings(value: Variant) -> PackedStringArray:
@@ -237,6 +288,52 @@ func _check_file(path: String) -> void:
 			var fields: PackedStringArray = _runtime_fields(res_script)
 			if not fields.is_empty():
 				_report(path, layer_name, "Resource keeps runtime state in non-exported fields (%s); keep definitions read-only and copy them with duplicate_deep() or TrRegistry.instantiate()" % ", ".join(fields))
+	# 6. size of the file and of its functions
+	_check_size(path, layer_name, code)
+
+
+## Counts code lines (not blank, not comments) of the file and of each function against [size].
+func _check_size(path: String, layer_name: String, code: String) -> void:
+	var file_limit: int = _limit_for(_max_lines, layer_name)
+	var function_limit: int = _limit_for(_max_function_lines, layer_name)
+	if file_limit <= 0 and function_limit <= 0:
+		return
+	var total: int = 0
+	var func_start := RegEx.create_from_string("^(\\s*)(?:static\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)")
+	var current: String = ""
+	var current_indent: int = -1
+	var body: int = 0
+	for line: String in code.split("\n"):
+		if line.strip_edges().is_empty():
+			continue
+		total += 1
+		var indent: int = line.length() - line.lstrip(" \t").length()
+		if not current.is_empty() and indent <= current_indent:
+			_check_function(path, layer_name, current, body, function_limit)
+			current = ""
+		var m: RegExMatch = func_start.search(line)
+		if m != null:
+			current = m.get_string(2)
+			current_indent = m.get_string(1).length()
+			body = 0
+		elif not current.is_empty():
+			body += 1
+	if not current.is_empty():
+		_check_function(path, layer_name, current, body, function_limit)
+	if file_limit > 0 and total > file_limit:
+		_size_report(path, layer_name, "has %d code lines (limit %d); split it into smaller scripts" % [total, file_limit])
+
+
+func _check_function(path: String, layer_name: String, name: String, body: int, limit: int) -> void:
+	if limit > 0 and body > limit:
+		_size_report(path, layer_name, "function %s() has %d code lines (limit %d); split it" % [name, body, limit])
+
+
+func _size_report(path: String, layer_name: String, what: String) -> void:
+	if _size_is_error:
+		_report(path, layer_name, what)
+	else:
+		_warnings.append({"path": path, "message": "[%s] %s" % [layer_name, what]})
 
 
 ## Script variables declared in [param script] itself (not inherited) that are neither exported nor stored.

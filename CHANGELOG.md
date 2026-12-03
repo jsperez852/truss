@@ -3,6 +3,15 @@
 All notable changes to Truss are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may break the API.
 
+## Unreleased
+
+### Added
+- `arch_check`: a `[size]` section with `max_lines` and `max_function_lines` (code lines, not blank or comment
+  lines; one number for every layer or per layer with `"*"` for the rest) and `level` (`"warn"` prints `WARNING`
+  lines and still passes, `"error"` makes them violations). Off by default; `--write-default-config` writes it.
+  Found in geogenezy-histories, where a battle screen and a battle rules class grew past 2000 lines.
+  [Guide](docs/guide/tooling.md#arch_check).
+
 ## 0.6.1 — 2026-11-08
 
 ### Added
