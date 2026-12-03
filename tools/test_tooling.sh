@@ -148,4 +148,57 @@ else
 	echo "FAIL stateful_resources"; echo "$out" | grep -E "VIOLATION|arch_check"; fail=1
 fi
 
+# --- size limits ---------------------------------------------------------------
+cat > "$P/features/inventory/domain/long_rules.gd" <<'EOF2'
+class_name LongRules
+extends RefCounted
+## A doc comment: not code.
+
+func short() -> int:
+	return 1
+
+
+func long_one() -> int:
+	var a: int = 0
+	# a comment: not code
+
+	a += 1
+	a += 2
+	a += 3
+	a += 4
+	return a
+
+
+static func also_long() -> void:
+	print(1)
+	print(2)
+	print(3)
+	print(4)
+	print(5)
+EOF2
+run --import > /dev/null
+out="$(tool arch_check.gd)"; code=$?
+grep -q "long_rules.gd" <<<"$out" && { echo "FAIL size limits should be off by default"; fail=1; } || echo "PASS size limits are off by default"
+before="$(grep -oE '[0-9]+ violations' <<<"$out")"
+sed -i -e 's/^max_lines=0/max_lines={"domain": 16, "*": 1000}/' -e 's/^max_function_lines=0/max_function_lines=5/' "$P/architecture.cfg"
+out="$(tool arch_check.gd)"; code=$?
+if grep -qF "WARNING res://features/inventory/domain/long_rules.gd [domain] function long_one() has 6 code lines (limit 5)" <<<"$out" \
+	&& grep -qF "WARNING res://features/inventory/domain/long_rules.gd [domain] has 17 code lines (limit 16)" <<<"$out" \
+	&& ! grep -q "also_long" <<<"$out" && grep -q "$before, 2 warnings" <<<"$out"; then
+	echo "PASS size limits warn per file and per function (code lines only) without adding violations"
+else
+	echo "FAIL size warnings"; echo "$out" | grep -E "WARNING|VIOLATION|arch_check"; fail=1
+fi
+sed -i 's/^level="warn"/level="error"/' "$P/architecture.cfg"
+out="$(tool arch_check.gd)"; code=$?
+if [ $code = 1 ] && grep -qF "VIOLATION res://features/inventory/domain/long_rules.gd [domain] function long_one() has 6 code lines" <<<"$out" \
+	&& ! grep -q "^WARNING" <<<"$out"; then
+	echo "PASS size limits as errors are violations"
+else
+	echo "FAIL size errors (exit $code)"; echo "$out" | grep -E "WARNING|VIOLATION|arch_check"; fail=1
+fi
+sed -i 's/^level="error"/level="loud"/' "$P/architecture.cfg"
+out="$(tool arch_check.gd)"; code=$?
+[ $code = 2 ] && grep -q 'level must be "warn" or "error"' <<<"$out" && echo "PASS a bad [size] level is a configuration error" || { echo "FAIL bad level (exit $code)"; echo "$out" | tail -3; fail=1; }
+
 exit $fail
