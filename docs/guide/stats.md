@@ -1,4 +1,4 @@
-# stats: TrStat, TrModifier, TrStats, TrModifierDef
+# stats: TrStat, TrModifier, TrStats, TrModifierDef, TrFlags
 
 Numbers made of a base and stacked modifiers: damage, speed, armor, cooldowns, prices. Items, buffs and
 upgrades add modifiers tagged with their source, and removing the source removes them all.
@@ -74,3 +74,36 @@ player_stats.remove_from(item)                                # unequip
 
 Combine with [TrRegistry](content.md): `items.by_id(&"iron_sword")` gives the shared definition. Its modifiers can
 be applied directly, because the modifiers are created per application and the definition isn't changed.
+
+## TrFlags: yes/no held by sources
+
+The on/off sibling of `TrStats`: rooted, silenced, invisible, can't use magic. A flag is on while any source holds
+it, so ending one source (a status that wears off, an item taken off) doesn't switch off what another source still
+holds.
+
+```gdscript
+var flags := TrFlags.new()
+flags.add(&"rooted", stun_status)        # an Object or a StringName, as in TrModifier
+flags.add(&"rooted", &"bear_trap")
+flags.has(&"rooted")                     # true
+flags.remove_from(stun_status)           # still true: the trap holds it
+flags.remove(&"rooted", &"bear_trap")    # false
+flags.changed.connect(func(flag: StringName, on: bool) -> void: hud.show_flag(flag, on))
+```
+
+| Member | Notes |
+|---|---|
+| `add(flag, source)` | Holding a flag again from the same source changes nothing. The source must be an `Object` or a non-empty name. |
+| `remove(flag, source) -> bool`, `remove_from(source) -> int` | `remove_from` lets go of every flag of the source and returns how many. |
+| `has(flag)`, `has_any(flags)`, `flags()`, `sources(flag)` | `flags()` lists the ones that are on. |
+| `clear()`, `refresh()` | Object sources are weak: a freed source lets go the next time its flag is read, or on `refresh()`. |
+| `changed(flag, on)` | Emitted when a flag switches on (its first source) or off (its last source gone). |
+
+A status definition can hold its flags while it lasts and let go of them when it ends:
+
+```gdscript
+for flag: StringName in status.flags:            # an Array[StringName] in the inspector
+    fighter.flags.add(flag, status)
+# ...when it ends
+fighter.flags.remove_from(status)
+```

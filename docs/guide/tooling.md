@@ -71,6 +71,7 @@ generators' layout:
 | `[features]` | `root="res://features/"`; other features may only use a feature's `domain` and `application` |
 | `[rules] stateful_resources` | Off by default. Layers listed here may not contain `Resource` scripts with fields that are neither `@export` nor `@export_storage` (runtime state on a shared definition). Only fields declared in the script itself are reported; `static` and `const` are ignored |
 | `[forbid]` | domain may not reference `TrServiceContainer`, `TrInjector`, `TrBootstrap`, `TrMediator`; application may not reference `TrInjector`, `TrBootstrap` |
+| `[size]` | Off by default (`0`). `max_lines` and `max_function_lines`: code lines (not blank, not comments) a file and a function may have, as one number for every layer or per layer (`{"presentation": 400, "*": 300}`, `"*"` for the rest). `level="warn"` prints `WARNING` lines and still passes; `level="error"` makes them violations |
 
 Example output:
 
@@ -79,6 +80,24 @@ VIOLATION res://features/inventory/domain/stock.gd [domain] depends on MemoryInv
 VIOLATION res://features/inventory/domain/stock.gd [domain] uses TrServiceContainer, which is forbidden in this layer
 VIOLATION res://features/shop/infrastructure/shop_store.gd [infrastructure] reaches into feature inventory's infrastructure (MemoryInventoryStore, ...); only domain, application are public to other features
 arch_check: 9 files, 3 violations
+```
+
+Size limits keep components small: a script that does one job rarely needs more than a few hundred lines, and a
+long function usually hides several steps. Turn them on as warnings on an existing project, split the files the
+report lists, then switch to `level="error"`:
+
+```ini
+[size]
+max_lines={"presentation": 400, "*": 300}
+max_function_lines=40
+level="warn"
+```
+
+```
+WARNING res://features/combat/presentation/battle_screen.gd [presentation] has 2567 code lines (limit 400); split it into smaller scripts
+WARNING res://features/combat/domain/battle.gd [domain] function resolve() has 156 code lines (limit 40); split it
+...
+arch_check: 212 files, 0 violations, 53 warnings
 ```
 
 It detects references by `class_name` (outside comments and strings), `res://...gd` paths in strings, autoload

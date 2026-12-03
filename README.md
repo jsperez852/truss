@@ -31,7 +31,7 @@ without changing the language or fighting the editor.
 | `messaging` | ✅ M1, M4 | Typed `TrEvent` bus; `TrMediator` for commands and queries with `TrBehavior` pipelines; `send_async` for handlers that `await`; event priority and source filtering (0.5) |
 | `modules` | ✅ M2 | `TrModule` per feature, `TrBootstrap` composition root with dependency-ordered startup, `Truss` autoload with automatic `_inject()` before `_ready()` |
 | `content` | ✅ 0.5 | `TrRegistry`: a Resource database (scan, by id, where, weighted pick, private copies) that also works in exported builds |
-| `stats` | ✅ 0.5 | `TrStat` and `TrStats`: base values with flat, percent and multiply modifiers by source, cached, declared keys; `TrModifierDef` for the inspector |
+| `stats` | ✅ 0.5 | `TrStat` and `TrStats`: base values with flat, percent and multiply modifiers by source, cached, declared keys; `TrModifierDef` for the inspector; `TrFlags`: on/off flags held by sources (unreleased) |
 | `time` | ✅ 0.5 | `Truss.pause`: pause tokens that never unpause under another holder, stacking hit stop; `TrAppEvents` for focus, mobile pause/resume and quit, with optional pause on focus loss |
 | `economy` | ✅ 0.6 | `TrWallet`: currencies with all-or-nothing spending that returns why it failed; `TrCurve`: values per level (exponential, linear, table, milestones, rounding per level) as inspector Resources |
 | `save` | ✅ 0.6 | `TrSave`: one Dictionary per file, atomic writes with a backup, versions and migrations, optional encryption |
